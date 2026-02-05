@@ -60,7 +60,7 @@
     
     \vspace{2cm}
     
-    {\LARGE\bfseries Workload Aware Journal Commit Optimization for Ext4 Filesystem\par}
+    {\LARGE\bfseries Benchmarking and Optimizing JBD2 Checkpoint Efficiency in Ext4 Filesystem\par}
     
     \vspace{2.5cm}
     
@@ -93,257 +93,148 @@
 
 This project falls under the theme of \textbf{``Analyzing and Optimizing the Ext4 Consistency Mechanism''}.
 
-Ext4 is the most widely used filesystem on Linux systems. It uses a journaling mechanism to ensure that data is not lost or corrupted during a system crash. However, this safety comes at a cost. Journaling adds extra disk writes and can slow down the system.
+Ext4 relies on JBD2 (Journaling Block Device 2) to maintain filesystem consistency. All metadata changes are first written to a circular journal buffer. However, the journal has a fixed size. As transactions fill up the journal, old transactions must be removed to make space for new ones. This cleaning process is called \textbf{checkpointing}.
 
-Ext4 uses three journaling modes:
+Checkpointing involves writing the modified metadata blocks (buffers) from the journal to their final locations on the disk. Once the data is safely on the disk, the journal space can be reclaimed. 
 
-\begin{itemize}
-    \item \textbf{Journal mode}: Both data and metadata are journaled. Slowest but safest.
-    \item \textbf{Ordered mode}: Only metadata is journaled. Data is written before metadata. This is the default mode.
-    \item \textbf{Writeback mode}: Only metadata is journaled. No ordering guarantee. Fastest but least safe.
-\end{itemize}
-
-Our project focuses on understanding the performance cost of journaling and finding ways to reduce it without losing the safety that journaling provides.
+If the checkpointing process is too slow or infrequent, the journal fills up. When the journal is full, all new filesystem operations halt until space is freed. This leads to significant latency spikes and performance degradation, especially under heavy write workloads.
 
 % ==========================================
 \section{Scope of the Project}
 % ==========================================
 
-\subsection{What We Aim to Achieve}
+\subsection{Goal}
 
-Our project has two main goals:
-
-\begin{enumerate}
-    \item \textbf{Benchmark Ext4 Journaling Performance}: We will measure how much the journaling mechanism slows down disk operations under different workloads. We will test database writes, file server operations, and normal desktop use. We will also provide insights about how much data integrity is at risk when we increase performance (for example, how much more data could be lost in a crash when using writeback mode compared to ordered mode).
-    
-    \item \textbf{Optimize Commit Batching}: We will improve how Ext4 groups multiple journal transactions together before writing them to disk. Currently, Ext4 uses fixed time limits for batching. We will make this smarter by adjusting the batch timing based on the current workload.
-\end{enumerate}
-
-\subsection{What is Commit Batching?}
-
-When a program writes data to disk, the filesystem does not immediately write the journal entry. Instead, it waits for a short time to see if more writes come in. This way, multiple writes can be grouped into a single journal transaction, which is much faster than writing each one separately.
-
-Ext4 uses two parameters to control this batching behavior, defined in \texttt{include/linux/jbd2.h} (lines 1183 to 1197):
-
-\begin{verbatim}
-u32 j_min_batch_time;  /* Min wait for batching (microseconds) */
-u32 j_max_batch_time;  /* Max wait for batching */
-\end{verbatim}
-
-The default values are:
-\begin{itemize}
-    \item \texttt{j\_min\_batch\_time}: 0 microseconds (no minimum wait)
-    \item \texttt{j\_max\_batch\_time}: 15000 microseconds (15 milliseconds)
-\end{itemize}
-
-These values are currently fixed. Our optimization will make them change dynamically based on how busy the system is.
+Our goal is to analyze the performance impact of JBD2 checkpointing and implement optimizations to make it more efficient. We aim to reduce the frequency and duration of "stop-the-world" events where the system waits for journal space.
 
 \subsection{Deliverables}
 
 \begin{enumerate}
-    \item \textbf{Baseline Performance Report}: A comparison of Ext4's three journaling modes under various workloads, including an analysis of integrity vs performance tradeoffs.
-    
-    \item \textbf{Kernel Patch}: A working kernel patch that implements adaptive commit batching for the JBD2 journal layer.
-    
-    \item \textbf{Validation Report}: Before and after benchmarks showing the improvement from our optimization.
-    
-    \item \textbf{Documentation}: Clear explanation of the code changes and how they work.
+    \item \textbf{Baseline Analysis}: A detailed report on how often checkpointing triggers and how much latency it introduces under various workloads.
+    \item \textbf{Kernel Patch}: Improvements to the \texttt{jbd2} checkpointing logic (e.g., smarter background cleaning, better buffer sorting).
+    \item \textbf{Performance Validation}: Benchmarks showing reduced latency or higher throughput with our changes.
 \end{enumerate}
 
 % ==========================================
 \section{Objectives}
 % ==========================================
 
-\subsection{Primary Objectives}
+\subsection{Primary Objectives: Checkpoint Efficiency}
 
 \begin{enumerate}
-    \item \textbf{Understand the JBD2 Journaling Mechanism}
+    \item \textbf{Understand JBD2 Checkpointing}:
     \begin{itemize}
-        \item Study how transactions are created, committed, and checkpointed
-        \item Learn the transaction state machine (running, locked, flush, commit, finished)
-        \item Understand the role of the \texttt{kjournald2} daemon
+        \item Study \texttt{fs/jbd2/checkpoint.c} and \texttt{fs/jbd2/journal.c}.
+        \item Analyze how \texttt{\_\_jbd2\_log\_wait\_for\_space} blocks transactions.
+        \item Understand the trade-offs between aggressive background checkpointing (wastes I/O) and lazy checkpointing (risks filling the journal).
     \end{itemize}
-    
-    \item \textbf{Measure Baseline Performance}
+
+    \item \textbf{Benchmark Checkpoint Overhead}:
     \begin{itemize}
-        \item Test all three journaling modes under different workloads
-        \item Collect detailed timing data using kernel tracepoints
-        \item Find out where the most time is being spent during commits
-        \item Quantify the integrity vs performance tradeoff for each mode
+        \item Use tools like \texttt{fio} and \texttt{fs\_mark} to fill the journal rapidly.
+        \item trace \texttt{jbd2\_checkpoint\_stats} and \texttt{jbd2\_run\_stats} to measure wait times.
     \end{itemize}
-    
-    \item \textbf{Implement Adaptive Commit Batching}
+
+    \item \textbf{Implement Optimizations}:
     \begin{itemize}
-        \item Make the batch timing adjust based on current workload intensity
-        \item When many operations are happening, wait longer to batch more together
-        \item When the system is idle, commit quickly to reduce latency
-    \end{itemize}
-    
-    \item \textbf{Validate the Optimization}
-    \begin{itemize}
-        \item Run the same benchmarks on the modified kernel
-        \item Show improvement in throughput without increasing latency too much
-        \item Make sure no data is lost or corrupted
+        \item \textbf{Smarter Backgrounding}: Trigger checkpointing earlier based on write rate acceleration, not just fixed thresholds.
+        \item \textbf{Batching}: Optimize the I/O pattern when writing checkpoint buffers (sorting by block number) to maximize disk throughput.
     \end{itemize}
 \end{enumerate}
 
-\subsection{Secondary Objectives (If Time Permits)}
+\subsection{Secondary Objective: Fast Commit Enhancement}
 
-If we complete the main optimization early, we will also look at:
-
-\begin{enumerate}
-    \item \textbf{Checkpoint Efficiency}: Improve how the journal reclaims space after data is safely written to disk.
-    
-    \item \textbf{Fast Commit Enhancement}: Extend the fast commit feature to handle more types of operations.
-    
-    \item \textbf{Parallel Writeback}: Speed up the data writeback phase by writing to multiple files at the same time.
-\end{enumerate}
+Ext4's "Fast Commit" feature sends minimal deltas to the journal to speed up fsync. Currently, many operations (like extended attributes or partial overwrites) are incompatible with fast commits and fall back to full commits.
+\begin{itemize}
+    \item We aim to analyze the \texttt{ext4\_fc\_track\_*} functions and reduce the number of incompatible operations.
+    \item Limit fallbacks to full commits for specific common workloads.
+\end{itemize}
 
 % ==========================================
 \section{Milestones and Timeline}
 % ==========================================
 
-Our project spans two months (8 weeks).
+Our project spans 8 weeks.
 
-\subsection{Week 1 to 2: Environment Setup and Learning}
+\subsection{Week 1 to 2: Learning and Environment Setup}
+
+The first phase is dedicated entirely to building a strong foundation and intuition.
 
 \begin{itemize}
-    \item Set up kernel development VM with QEMU. This includes installing Ubuntu 22.04 LTS, downloading Linux 6.1.4 source code, and configuring the build environment.
-    \item Study JBD2 source code, focusing on \texttt{commit.c} and \texttt{transaction.c}. Document the transaction lifecycle and commit path.
-    \item Study Ext4 JBD2 integration by reading \texttt{ext4\_jbd2.c} and \texttt{ext4\_jbd2.h}. Create a diagram showing how Ext4 interacts with the journal layer.
-    \item Learn benchmarking tools including \texttt{fio} for I/O workloads and \texttt{trace-cmd} for kernel tracepoints. Write initial benchmark scripts.
+    \item \textbf{Environment Setup}: 
+    \begin{itemize}
+        \item Configure the Oracle VM environment.
+        \item Install \textbf{Ubuntu 22.04 LTS} and compile \textbf{Linux Kernel 6.1.4}.
+        \item Verify the build and boot process.
+    \end{itemize}
+    \item \textbf{Code Study \& Intuition Building}:
+    \begin{itemize}
+        \item Trace the entire lifetime of a transaction: from \texttt{jbd2\_journal\_start} to checkpointing.
+        \item Understand specific functions: \texttt{jbd2\_log\_do\_checkpoint}, \texttt{\_\_jbd2\_log\_wait\_for\_space}.
+        \item \textbf{Key Questions to Answer}: 
+        \begin{itemize}
+            \item "When exactly does kjournald2 wake up to checkpoint?"
+            \item "How does the system decide which buffers to write first?"
+            \item "Can we predict a journal full event before it happens?"
+        \end{itemize}
+    \end{itemize}
 \end{itemize}
 
-\textbf{Milestone 1}: All team members can build and boot a custom kernel. Basic understanding of JBD2 commit path is documented.
+\textbf{Milestone 1}: Kernel development environment active. Team members have a working understanding of the JBD2 checkpointing code flow.
 
 \subsection{Week 3 to 4: Baseline Benchmarking}
 
 \begin{itemize}
-    \item Design benchmark workloads covering different use cases: sequential sync writes (database logging), random sync writes (OLTP database), metadata operations (build system, git), large file streaming (video recording), and mixed read/write operations (general server).
-    \item Run benchmarks on all three journaling modes (journal, ordered, writeback) and collect raw performance data including IOPS, latency percentiles (P50, P99), and throughput.
-    \item Collect tracepoint data using \texttt{jbd2\_run\_stats}, \texttt{jbd2\_commit\_flushing}, and other JBD2 tracepoints to understand commit timing breakdown.
-    \item Analyze results to identify the main bottlenecks in the commit path. Determine which phase (locking, flushing, logging) takes the most time.
-    \item Quantify integrity vs performance tradeoffs by measuring how much data is at risk in each mode. Estimate potential data loss window for each journaling mode.
+    \item \textbf{Workload Design}: Create \texttt{fio} jobs that specifically stress the journal (metadata-heavy small writes).
+    \item \textbf{Data Collection}: 
+    \item Measure \texttt{jbd2\_checkpoint} events frequency and duration.
+    \item Capture latency spikes associated with \texttt{log\_wait\_for\_space}.
+    \item Establish a baseline: "Under load X, the system triggers Y stall events per minute."
 \end{itemize}
 
-\textbf{Milestone 2}: Baseline performance data collected. Main bottleneck in commit path identified. Integrity tradeoffs documented.
+\textbf{Milestone 2}: Bottlenecks identified and quantified. We know exactly *what* to optimize.
 
-\subsection{Week 5 to 6: Optimization Design and Prototype}
+\subsection{Week 5 to 6: Optimization Implementation}
 
 \begin{itemize}
-    \item Design an adaptive batching algorithm that adjusts \texttt{j\_min\_batch\_time} and \texttt{j\_max\_batch\_time} based on workload intensity. Define metrics to detect workload changes (handle count, transaction rate, I/O queue depth).
-    \item Implement the prototype by modifying JBD2 code. Add logic to track recent workload patterns and adjust batch timing accordingly.
-    \item Create test cases for correctness verification. Include crash simulation tests, fsck validation, and data integrity checks.
-    \item Run initial tests on QEMU VM. Fix bugs and refine the algorithm based on test results.
+    \item Implement the chosen checkpoint optimization strategy (e.g., adaptive thresholds or improved buffer sorting).
+    \item Compile and verify the patch in the VM.
+    \item Debug using \texttt{ftrace} to ensure the logic works as intended.
 \end{itemize}
 
-\textbf{Milestone 3}: Working prototype of adaptive commit batching. Basic correctness tests pass.
+\textbf{Milestone 3}: Stable kernel patch with the optimization applied.
 
-\subsection{Week 7 to 8: Validation and Final Report}
+\subsection{Week 7 to 8: Validation and Conclusion}
 
 \begin{itemize}
-    \item Run the full benchmark suite on the modified kernel. Compare results with baseline data to measure improvement.
-    \item Perform stress testing for data integrity. Run extended tests with crash injection to verify that no data is lost or corrupted.
-    \item Write the final project report covering background, methodology, implementation details, results, and conclusions.
-    \item Prepare presentation slides and demo. Create a live demonstration showing the optimization in action.
+    \item Re-run the baseline benchmarks on the patched kernel.
+    \item Compare latency distribution and throughput.
+    \item Write the final report and prepare the presentation.
 \end{itemize}
 
-\textbf{Milestone 4}: Final kernel patch ready. Performance improvement demonstrated. Project report and presentation complete.
+\textbf{Milestone 4}: Final report showing performance gains.
 
 % ==========================================
-\section{Challenges and Mitigation Plan}
+\section{Tools}
 % ==========================================
 
-\subsection{Kernel Development Complexity}
-
-\textbf{Problem}: Modifying the Linux kernel is difficult. A small mistake can crash the entire system. The JBD2 code is complex and not well documented.
-
-\textbf{Mitigation}:
 \begin{itemize}
-    \item Use QEMU virtual machines for all testing. This way, crashes will not affect our main computers.
-    \item Start by making very small changes and testing them carefully.
-    \item Add debug messages to understand how the code works.
-    \item Study the existing kernel tracepoints to understand the commit flow.
-\end{itemize}
-
-\subsection{Benchmark Variability}
-
-\textbf{Problem}: Performance measurements can vary a lot from run to run. This makes it hard to know if our optimization really helped or if we just got lucky with the measurements.
-
-\textbf{Mitigation}:
-\begin{itemize}
-    \item Run each benchmark multiple times (at least 5 times) and report average values.
-    \item Use dedicated VM with fixed resources (no other programs running).
-    \item Use warmup runs before collecting data.
-    \item Report confidence intervals along with average values.
-\end{itemize}
-
-\subsection{Optimization May Not Help}
-
-\textbf{Problem}: There is a chance that our optimization idea does not actually improve performance. The current fixed batch timing might already be good enough for most workloads.
-
-\textbf{Mitigation}:
-\begin{itemize}
-    \item Start with detailed analysis to confirm that batching is actually a bottleneck.
-    \item Have backup optimization targets ready (checkpointing, fast commit).
-    \item Even if optimization does not help much, the benchmarking data and analysis will still be valuable.
-\end{itemize}
-
-\subsection{Data Integrity Concerns}
-
-\textbf{Problem}: Any change to the journaling code could cause data loss or corruption. This is very dangerous.
-
-\textbf{Mitigation}:
-\begin{itemize}
-    \item Never test on real data. Always use test data that can be lost.
-    \item Run filesystem consistency checks (fsck) after every test.
-    \item Use crash simulation tests to make sure the journal still works correctly.
-    \item Only change the timing logic, not the core commit mechanism.
-\end{itemize}
-
-\subsection{Time Constraints}
-
-\textbf{Problem}: Two months is not a lot of time. We may not be able to finish everything.
-
-\textbf{Mitigation}:
-\begin{itemize}
-    \item Focus on the main optimization (commit batching) first.
-    \item Do not add extra features unless the main work is done.
-    \item If running out of time, prioritize the benchmarking report over the optimization.
-    \item Weekly team meetings to track progress and adjust plans.
+    \item \textbf{OS/Kernel}: Ubuntu 22.04 / Linux 6.1.4
+    \item \textbf{Benchmarking}: \texttt{fio}, \texttt{fs\_mark}, \texttt{sysbench}
+    \item \textbf{Tracing}: \texttt{ftrace}, \texttt{trace-cmd}, \texttt{perf}
 \end{itemize}
 
 % ==========================================
-\section{Tools and Environment}
+\section{Challenges and Risks}
 % ==========================================
 
-\subsection{Development Environment}
-
 \begin{itemize}
-    \item \textbf{Operating System}: Ubuntu 22.04 LTS
-    \item \textbf{Kernel Version}: Linux 6.1.4 (LTS)
-    \item \textbf{Virtualization}: QEMU/KVM for safe kernel testing
-    \item \textbf{Version Control}: Git for tracking changes
+    \item \textbf{Complexity}: JBD2 code is dense and critical for data safety. Bugs can corrupt the filesystem. We will mitigate this by testing strictly in disposable VMs.
+    \item \textbf{Benchmark Noise}: Journaling behavior can be erratic. We will run multiple iterations and use statistical averages.
 \end{itemize}
 
-\subsection{Benchmarking Tools}
-
-\begin{itemize}
-    \item \textbf{fio}: Generate I/O workloads with various patterns (sequential, random, sync, async)
-    \item \textbf{fs\_mark}: Create many small files to stress metadata operations
-    \item \textbf{perf}: CPU profiling and performance analysis
-    \item \textbf{trace-cmd}: Record and analyze kernel tracepoints
-    \item \textbf{blktrace}: Block layer tracing for I/O analysis
-\end{itemize}
-
-% ==========================================
 \section{Conclusion}
-% ==========================================
 
-This project will help us understand how the Linux kernel ensures filesystem consistency through journaling. By benchmarking Ext4 under different workloads and implementing an adaptive commit batching optimization, we will learn both the theory and practice of kernel development.
-
-Our main deliverable is a kernel patch that makes the journal commit timing smarter based on workload intensity. We will also provide a detailed analysis of the performance vs integrity tradeoffs in different journaling modes.
-
-We believe this project is realistic for a two month timeline with four team members. The well defined milestones and backup plans give us flexibility to handle unexpected problems.
+This project aims to smooth out the performance of Ext4 by tackling the critical "checkpointing" phase of journaling. By making checkpointing smarter and more efficient, we can reduce system stalls and improve overall responsiveness.
 
 \end{document}

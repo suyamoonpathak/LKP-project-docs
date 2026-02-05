@@ -1,23 +1,15 @@
 \contentsline {section}{\numberline {1}Background}{2}{section.1}%
 \contentsline {section}{\numberline {2}Scope of the Project}{2}{section.2}%
-\contentsline {subsection}{\numberline {2.1}What We Aim to Achieve}{2}{subsection.2.1}%
-\contentsline {subsection}{\numberline {2.2}What is Commit Batching?}{2}{subsection.2.2}%
-\contentsline {subsection}{\numberline {2.3}Deliverables}{3}{subsection.2.3}%
-\contentsline {section}{\numberline {3}Objectives}{3}{section.3}%
-\contentsline {subsection}{\numberline {3.1}Primary Objectives}{3}{subsection.3.1}%
-\contentsline {subsection}{\numberline {3.2}Secondary Objectives (If Time Permits)}{4}{subsection.3.2}%
-\contentsline {section}{\numberline {4}Milestones and Timeline}{4}{section.4}%
-\contentsline {subsection}{\numberline {4.1}Week 1 to 2: Environment Setup and Learning}{4}{subsection.4.1}%
+\contentsline {subsection}{\numberline {2.1}Goal}{2}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Deliverables}{2}{subsection.2.2}%
+\contentsline {section}{\numberline {3}Objectives}{2}{section.3}%
+\contentsline {subsection}{\numberline {3.1}Primary Objectives: Checkpoint Efficiency}{2}{subsection.3.1}%
+\contentsline {subsection}{\numberline {3.2}Secondary Objective: Fast Commit Enhancement}{3}{subsection.3.2}%
+\contentsline {section}{\numberline {4}Milestones and Timeline}{3}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Week 1 to 2: Learning and Environment Setup}{3}{subsection.4.1}%
 \contentsline {subsection}{\numberline {4.2}Week 3 to 4: Baseline Benchmarking}{4}{subsection.4.2}%
-\contentsline {subsection}{\numberline {4.3}Week 5 to 6: Optimization Design and Prototype}{5}{subsection.4.3}%
-\contentsline {subsection}{\numberline {4.4}Week 7 to 8: Validation and Final Report}{5}{subsection.4.4}%
-\contentsline {section}{\numberline {5}Challenges and Mitigation Plan}{5}{section.5}%
-\contentsline {subsection}{\numberline {5.1}Kernel Development Complexity}{5}{subsection.5.1}%
-\contentsline {subsection}{\numberline {5.2}Benchmark Variability}{6}{subsection.5.2}%
-\contentsline {subsection}{\numberline {5.3}Optimization May Not Help}{6}{subsection.5.3}%
-\contentsline {subsection}{\numberline {5.4}Data Integrity Concerns}{6}{subsection.5.4}%
-\contentsline {subsection}{\numberline {5.5}Time Constraints}{7}{subsection.5.5}%
-\contentsline {section}{\numberline {6}Tools and Environment}{7}{section.6}%
-\contentsline {subsection}{\numberline {6.1}Development Environment}{7}{subsection.6.1}%
-\contentsline {subsection}{\numberline {6.2}Benchmarking Tools}{7}{subsection.6.2}%
-\contentsline {section}{\numberline {7}Conclusion}{7}{section.7}%
+\contentsline {subsection}{\numberline {4.3}Week 5 to 6: Optimization Implementation}{4}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}Week 7 to 8: Validation and Conclusion}{4}{subsection.4.4}%
+\contentsline {section}{\numberline {5}Tools}{4}{section.5}%
+\contentsline {section}{\numberline {6}Challenges and Risks}{4}{section.6}%
+\contentsline {section}{\numberline {7}Conclusion}{5}{section.7}%
